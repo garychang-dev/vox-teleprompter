@@ -221,24 +221,46 @@ export const PrompterView: React.FC<PrompterViewProps> = ({
   useEffect(() => {
     if (settings.scrollMode !== 'voice') return;
 
+    const container = scrollRef.current;
+    const cancelAutoScroll = () => {
+      targetScrollTopRef.current = null;
+    };
+
+    // Let manual scrolling (mouse wheel, touch, or scrollbar drag) take over immediately
+    container?.addEventListener('wheel', cancelAutoScroll, { passive: true });
+    container?.addEventListener('touchstart', cancelAutoScroll, { passive: true });
+    container?.addEventListener('pointerdown', cancelAutoScroll, { passive: true });
+
     let rafId = 0;
     const step = () => {
-      const container = scrollRef.current;
+      const el = scrollRef.current;
       const target = targetScrollTopRef.current;
-      if (container && target !== null) {
-        const diff = target - container.scrollTop;
-        if (Math.abs(diff) < 0.75) {
-          container.scrollTop = target;
+      if (el && target !== null) {
+        const current = el.scrollTop;
+        const diff = target - current;
+        if (Math.abs(diff) <= 1.5) {
+          el.scrollTop = target;
           targetScrollTopRef.current = null;
         } else {
-          container.scrollTop += diff * 0.14;
+          // Ensure at least a 1px step so sub-pixel rounding never stalls convergence
+          const stepPx = Math.sign(diff) * Math.max(1, Math.abs(diff) * 0.14);
+          el.scrollTop = current + stepPx;
+          // If the browser clamped scrollTop (e.g. at bounds), stop trying to move
+          if (el.scrollTop === current) {
+            targetScrollTopRef.current = null;
+          }
         }
       }
       rafId = requestAnimationFrame(step);
     };
 
     rafId = requestAnimationFrame(step);
-    return () => cancelAnimationFrame(rafId);
+    return () => {
+      cancelAnimationFrame(rafId);
+      container?.removeEventListener('wheel', cancelAutoScroll);
+      container?.removeEventListener('touchstart', cancelAutoScroll);
+      container?.removeEventListener('pointerdown', cancelAutoScroll);
+    };
   }, [settings.scrollMode]);
 
   // Auto-hide HUD while actively reading
