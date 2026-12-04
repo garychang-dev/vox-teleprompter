@@ -125,6 +125,7 @@ export class WebSpeechVoiceEngine implements VoiceEngine {
   private spawnRecognition(Ctor: SpeechRecognitionConstructor): void {
     if (!this.shouldListen) return;
 
+    this.lastEmitted = '';
     const recognition = new Ctor();
     recognition.continuous = true;
     recognition.interimResults = true;

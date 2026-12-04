@@ -2,7 +2,7 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import type { FontFamilyOption, PrompterSettings, ThemeMode } from '../types';
 import { tokenizeScript, tokenizeTranscript } from '../engine/wordTokenizer';
 import { detectScriptLanguage } from '../engine/languageDetector';
-import { advanceWordCursor } from '../engine/fuzzyMatcher';
+import { VoiceCursorTracker } from '../engine/fuzzyMatcher';
 import { WebSpeechVoiceEngine, type VoiceEngineStatus } from '../engine/voiceEngine';
 import { useAutoScroll } from '../hooks/useAutoScroll';
 import { useWakeLock } from '../hooks/useWakeLock';
@@ -59,6 +59,7 @@ export const PrompterView: React.FC<PrompterViewProps> = ({
   const rootRef = useRef<HTMLDivElement | null>(null);
   const scrollRef = useRef<HTMLDivElement | null>(null);
   const voiceEngineRef = useRef<WebSpeechVoiceEngine | null>(null);
+  const voiceTrackerRef = useRef<VoiceCursorTracker>(new VoiceCursorTracker());
   const targetScrollTopRef = useRef<number | null>(null);
   const hudTimerRef = useRef<number | null>(null);
 
@@ -128,14 +129,16 @@ export const PrompterView: React.FC<PrompterViewProps> = ({
     const engine = voiceEngineRef.current;
     if (!engine) return;
     setVoiceMessage(null);
+    voiceTrackerRef.current.reset();
     engine.start(effectiveLangRef.current, {
-      onTranscript: ({ transcript }) => {
+      onTranscript: ({ transcript, isFinal }) => {
         const spoken = tokenizeTranscript(transcript, effectiveLangRef.current);
         if (spoken.length === 0) return;
-        const nextCursor = advanceWordCursor(
+        const nextCursor = voiceTrackerRef.current.update(
           speakableWordsRef.current,
           readCursorRef.current,
           spoken,
+          { isFinal },
         );
         if (nextCursor > readCursorRef.current) {
           readCursorRef.current = nextCursor;
@@ -334,6 +337,7 @@ export const PrompterView: React.FC<PrompterViewProps> = ({
     setCountdown(null);
     setReadCursor(-1);
     readCursorRef.current = -1;
+    voiceTrackerRef.current.reset();
     targetScrollTopRef.current = 0;
     if (scrollRef.current) {
       scrollRef.current.scrollTo({ top: 0, behavior: 'smooth' });
@@ -394,6 +398,7 @@ export const PrompterView: React.FC<PrompterViewProps> = ({
         case 'ArrowLeft':
           e.preventDefault();
           if (settings.scrollMode === 'voice') {
+            voiceTrackerRef.current.reset();
             setReadCursor((c) => Math.max(-1, c - 5));
           } else if (scrollRef.current) {
             scrollRef.current.scrollBy({ top: -120, behavior: 'smooth' });
@@ -402,6 +407,7 @@ export const PrompterView: React.FC<PrompterViewProps> = ({
         case 'ArrowRight':
           e.preventDefault();
           if (settings.scrollMode === 'voice') {
+            voiceTrackerRef.current.reset();
             setReadCursor((c) =>
               Math.min(speakableWords.length - 1, c + 5),
             );
@@ -575,6 +581,7 @@ export const PrompterView: React.FC<PrompterViewProps> = ({
                   // Clicking any word jumps the voice cursor right before it so you can read from that word
                   const nextCursor = tok.wordIndex - 1;
                   readCursorRef.current = nextCursor;
+                  voiceTrackerRef.current.reset();
                   setReadCursor(nextCursor);
                 }}
                 className={`cursor-pointer rounded transition-colors duration-200 hover:underline hover:decoration-indigo-500/60 ${colorClass}`}
